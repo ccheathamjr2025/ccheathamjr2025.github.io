@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CJCC World — Compound Rooms</title>
+  <script type="module" src="https://unpkg.com/@splinetool/viewer@1.10.74/build/spline-viewer.js"></script>
+  <style>
+    :root {
+      --bg: #07090d;
+      --panel: #10141c;
+      --panel-2: #161c27;
+      --line: rgba(212, 175, 106, 0.18);
+      --gold: #d4af6a;
+      --gold-2: #f0d9a6;
+      --ink: #ece7dc;
+      --muted: #9a9386;
+      font-family: "Segoe UI", "Iowan Old Style", Georgia, system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+    body {
+      background:
+        radial-gradient(1200px 600px at 10% -10%, rgba(212,175,106,0.08), transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, rgba(70,100,140,0.12), transparent 45%),
+        var(--bg);
+    }
+    .shell { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+    .rail {
+      border-right: 1px solid var(--line);
+      background: linear-gradient(180deg, #0c1017 0%, #0a0d13 100%);
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .brand { padding: 28px 22px 16px; }
+    .eyebrow { margin: 0 0 6px; letter-spacing: 0.22em; text-transform: uppercase; font-size: 10px; color: var(--gold); }
+    .brand h1 { margin: 0; font-size: 22px; font-weight: 600; }
+    .sub { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .room-list { overflow: auto; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .room-btn {
+      display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center;
+      width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+      color: inherit; border-radius: 8px; padding: 10px; cursor: pointer;
+    }
+    .room-btn:hover { background: var(--panel-2); }
+    .room-btn.active { background: var(--panel); border-color: var(--line); }
+    .num { color: var(--gold); font-variant-numeric: tabular-nums; font-size: 11px; }
+    .room-btn small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .tag { font-size: 10px; color: var(--gold-2); border: 1px solid var(--line); padding: 2px 6px; border-radius: 999px; }
+    .create-panel { border-top: 1px solid var(--line); padding: 16px 18px 22px; background: #0b0e14; }
+    .create-panel h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
+    form { display: grid; gap: 8px; }
+    label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+    input, textarea, button { font: inherit; color: var(--ink); }
+    input, textarea { background: #0a0d12; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+    button[type="submit"] {
+      margin-top: 4px; background: var(--gold); color: #1a140c; border: 0;
+      border-radius: 6px; padding: 10px 12px; font-weight: 600; cursor: pointer;
+    }
+    .hint { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .stage-bar {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 16px; padding: 20px 24px 12px; border-bottom: 1px solid var(--line);
+    }
+    .stage-bar h2 { margin: 0; font-size: 28px; font-weight: 560; }
+    .meta { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .ghost {
+      color: var(--gold-2); text-decoration: none; border: 1px solid var(--line);
+      padding: 8px 12px; border-radius: 6px; font-size: 12px; white-space: nowrap;
+    }
+    .viewer-wrap { position: relative; flex: 1; min-height: 0; background: #05070a; }
+    .viewer-wrap spline-viewer, .viewer-wrap iframe {
+      position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #05070a;
+    }
+    .hidden { display: none !important; }
+    .loading {
+      position: absolute; z-index: 2; left: 24px; bottom: 20px;
+      color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    @media (max-width: 860px) {
+      .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      .rail { max-height: 46vh; }
+      .stage-bar h2 { font-size: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <header class="brand">
+        <p class="eyebrow">CJCC World</p>
+        <h1>Compound Rooms</h1>
+        <p class="sub">14 Spline scenes · runtime viewer</p>
+      </header>
+      <nav id="room-list" class="room-list" aria-label="Rooms"></nav>
+      <section class="create-panel" aria-labelledby="create-title">
+        <h2 id="create-title">Create room</h2>
+        <form id="create-form">
+          <label>Name
+            <input id="room-name" name="name" required maxlength="80" placeholder="Night Ops Annex">
+          </label>
+          <label>Wing
+            <input id="room-wing" name="wing" maxlength="60" placeholder="Operations">
+          </label>
+          <label>Spline file or scene URL
+            <input id="room-url" name="url" required placeholder="https://app.spline.design/file/…">
+          </label>
+          <label>Brief
+            <textarea id="room-brief" name="brief" rows="2" maxlength="240" placeholder="What this room is for"></textarea>
+          </label>
+          <button type="submit">Add to compound</button>
+        </form>
+        <p class="hint">Custom rooms stay in this browser. The 14 finished Spline files stay locked.</p>
+      </section>
+    </aside>
+    <main class="stage">
+      <div class="stage-bar">
+        <div>
+          <p class="eyebrow" id="active-index">Room 01</p>
+          <h2 id="active-name">Trading Desk</h2>
+          <p id="active-meta" class="meta"></p>
+        </div>
+        <a id="open-spline" class="ghost" href="#" target="_blank" rel="noopener">Open in Spline</a>
+      </div>
+      <div id="viewer-wrap" class="viewer-wrap">
+        <div id="viewer-loading" class="loading">Loading Spline runtime…</div>
+        <spline-viewer id="spline-viewer" loading-anim-type="spinner-small-dark"></spline-viewer>
+        <iframe id="spline-frame" class="hidden" title="Spline room viewer" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
+      </div>
+    </main>
+  </div>
+  <script>
+    const BUILTIN = [
+      { id: "trading-desk", n: 1, name: "Trading Desk", wing: "Markets", fileId: "7bcc015b-b74d-4600-bd1f-061cedfa7ba6", brief: "Live tape, risk, and execution floor." },
+      { id: "cjs-penthouse", n: 2, name: "Cj's Penthouse", wing: "Residence", fileId: "e95e59de-4c4a-4f20-b165-0101bfe2fe16", brief: "Private residence and command overlook." },
+      { id: "ceo-office", n: 3, name: "CEO Office", wing: "Executive", fileId: "c7f700e0-5181-465b-bb05-d606379bf35c", brief: "Avery / CEO decision room." },
+      { id: "communications-hub", n: 4, name: "Communications Hub", wing: "Comms", fileId: "d108b36a-5e31-4550-87e6-9416a5741341", brief: "Inbox, briefings, and outbound desk." },
+      { id: "executive-tier", n: 5, name: "Executive Tier", wing: "Executive", fileId: "b8091f6a-826c-43a3-a30d-5d1ecc09983e", brief: "C-suite corridor and briefing suite." },
+      { id: "operations-hq", n: 6, name: "Operations HQ", wing: "Operations", fileId: "58430d52-0656-4939-a6a1-839937c83a87", brief: "Facilities, agents, and run-the-compound." },
+      { id: "d6d-commerce", n: 7, name: "D6D Commerce", wing: "Commerce", fileId: "ab8c7ccc-dfd1-4249-87a7-614bc7cf036d", brief: "Deep 6 Deals commercial wing." },
+      { id: "va-navigator", n: 8, name: "VA Navigator", wing: "Benefits", fileId: "b0dbac88-85a5-4191-95dc-7b078566db30", brief: "VA claims and navigator workbench." },
+      { id: "life-handyman", n: 9, name: "Life / Handyman", wing: "Concierge", fileId: "7d98d0cc-7876-41d4-aef2-320bf7769bc3", brief: "Household, concierge, and field jobs." },
+      { id: "pga-golf", n: 10, name: "PGA Golf", wing: "Leisure", fileId: "badd76ea-52d7-4c0c-a862-868fbe5e7ce1", brief: "Golf simulator and club lounge." },
+      { id: "pw-auto-quoter", n: 11, name: "PW Auto-Quoter", wing: "Auto", fileId: "6eb9db46-a52d-47c5-86e4-8928c2d16a00", brief: "Parts / wholesale auto quoting." },
+      { id: "etsy-pod", n: 12, name: "Etsy POD", wing: "Creative", fileId: "7d591090-320e-448e-8825-6949212beebd", brief: "Print-on-demand and shorts studio." },
+      { id: "governance-vault", n: 13, name: "Governance / Vault", wing: "Governance", fileId: "b70b8174-75c1-40fe-97be-99621f4bc1b5", brief: "Vault spokes, keys, and policy." },
+      { id: "compound-lobby", n: 14, name: "Compound Lobby", wing: "Arrival", fileId: "5069e897-380c-488d-8226-7ba6575a94ff", brief: "Front door of the compound." }
+    ];
+    const STORAGE = "cjcc-custom-rooms-v1";
+    const listEl = document.getElementById("room-list");
+    const form = document.getElementById("create-form");
+    const viewer = document.getElementById("spline-viewer");
+    const frame = document.getElementById("spline-frame");
+    const loading = document.getElementById("viewer-loading");
+    const nameEl = document.getElementById("active-name");
+    const indexEl = document.getElementById("active-index");
+    const metaEl = document.getElementById("active-meta");
+    const openEl = document.getElementById("open-spline");
+
+    function customRooms() {
+      try { return JSON.parse(localStorage.getItem(STORAGE) || "[]"); } catch (e) { return []; }
+    }
+    function saveCustom(rooms) { localStorage.setItem(STORAGE, JSON.stringify(rooms)); }
+    function allRooms() { return BUILTIN.concat(customRooms()); }
+    function fileUrl(room) {
+      if (room.fileId) return "https://app.spline.design/file/" + room.fileId;
+      return room.url || "";
+    }
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function isSafeUrl(u) {
+      try {
+        const p = new URL(u);
+        return p.protocol === "https:" && (
+          p.hostname === "app.spline.design" ||
+          p.hostname === "my.spline.design" ||
+          p.hostname === "prod.spline.design" ||
+          p.hostname === "draft.spline.design"
+        );
+      } catch (e) { return false; }
+    }
+    function renderList(activeId) {
+      listEl.innerHTML = "";
+      allRooms().forEach(function (room) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "room-btn" + (room.id === activeId ? " active" : "");
+        btn.innerHTML =
+          '<span class="num">' + pad(room.n) + "</span>" +
+          "<span><strong>" + escapeHtml(room.name) + "</strong><small>" + escapeHtml(room.wing || "Custom") + "</small></span>" +
+          (room.custom ? '<span class="tag">new</span>' : "");
+        btn.addEventListener("click", function () { selectRoom(room.id); });
+        listEl.appendChild(btn);
+      });
+    }
+    function selectRoom(id) {
+      const room = allRooms().find(function (r) { return r.id === id; });
+      if (!room) return;
+      const url = fileUrl(room);
+      nameEl.textContent = room.name;
+      indexEl.textContent = "Room " + pad(room.n);
+      metaEl.textContent = (room.wing || "Custom") + " · " + (room.brief || "Spline runtime scene");
+      openEl.href = url;
+      loading.classList.remove("hidden");
+      loading.textContent = "Loading Spline runtime…";
+      const sceneUrl = room.fileId
+        ? "https://prod.spline.design/" + room.fileId + "/scene.splinecode"
+        : url;
+      viewer.setAttribute("url", sceneUrl);
+      if (isSafeUrl(url)) {
+        frame.src = url;
+        frame.classList.remove("hidden");
+      }
+      window.setTimeout(function () { loading.classList.add("hidden"); }, 1200);
+      renderList(id);
+      history.replaceState(null, "", "#" + encodeURIComponent(id));
+    }
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const name = document.getElementById("room-name").value.trim();
+      const wing = document.getElementById("room-wing").value.trim() || "Custom";
+      const url = document.getElementById("room-url").value.trim();
+      const brief = document.getElementById("room-brief").value.trim();
+      if (!isSafeUrl(url)) {
+        loading.classList.remove("hidden");
+        loading.textContent = "Use an https Spline URL (app / my / prod / draft.spline.design).";
+        return;
+      }
+      const fileMatch = url.match(/\/file\/([0-9a-f-]{36})/i);
+      const rooms = customRooms();
+      rooms.push({
+        id: "custom-" + Date.now(),
+        n: 14 + rooms.length + 1,
+        name: name,
+        wing: wing,
+        brief: brief,
+        url: url,
+        fileId: fileMatch ? fileMatch[1] : null,
+        custom: true
+      });
+      saveCustom(rooms);
+      form.reset();
+      selectRoom(rooms[rooms.length - 1].id);
+    });
+    const start = decodeURIComponent((location.hash || "").slice(1));
+    const first = allRooms().find(function (r) { return r.id === start; }) || allRooms()[0];
+    selectRoom(first.id);
+  </script>
+</body>
+</html>
