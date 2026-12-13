@@ -111,6 +111,32 @@
       padding: 2px 8px; color: var(--gold-2); font-size: 11px;
     }
     .empty-reqs { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 40rem; }
+    .command-lead { margin: 0 0 14px; max-width: 46rem; }
+    .command-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .command-card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+    }
+    .command-card h3 {
+      margin: 0 0 8px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--gold); font-weight: 600;
+    }
+    .command-card p, .command-card li { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; }
+    .command-card ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+    .command-card .quiet { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .stack-row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--line); }
+    .stack-row span { color: var(--muted); font-size: 12px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .iso-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
+    .iso-btn {
+      text-align: left; background: #0a0d12; border: 1px solid var(--line); color: inherit;
+      border-radius: 8px; padding: 10px; cursor: pointer; font: inherit;
+    }
+    .iso-btn:hover { border-color: rgba(212, 175, 106, 0.45); }
+    .iso-btn.active { border-color: var(--gold); background: var(--panel-2); }
+    .iso-btn strong { display: block; font-size: 13px; font-weight: 600; }
+    .iso-btn small { color: var(--muted); font-size: 11px; }
+    .route { font-variant-numeric: tabular-nums; }
+    .route b { color: var(--gold-2); font-weight: 600; margin-right: 6px; }
     @media (max-width: 860px) {
       .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
       .rail { max-height: 46vh; }
@@ -166,6 +192,7 @@
         </div>
         <div class="view-tabs">
           <button type="button" class="ghost active" id="tab-rooms">Rooms</button>
+          <button type="button" class="ghost" id="tab-command">Command</button>
           <button type="button" class="ghost" id="tab-reqs">Requirements</button>
           <a id="open-spline" class="ghost" href="#" target="_blank" rel="noopener">Open in Spline</a>
         </div>
@@ -185,6 +212,10 @@
         </div>
         <div id="reqs-empty" class="empty-reqs">Upload the CJCC requirements workbook. Expected columns: Date, Plain-language request, Refiner clarifying questions, Tightened spec, Acceptance criteria, Assigned worker, Status, Notes. If Notes contains a Spline URL, you can import that row as a room.</div>
         <div id="reqs-table-wrap" class="hidden"></div>
+      </div>
+      <div id="command-wrap" class="reqs-wrap hidden">
+        <p id="command-lead" class="empty-reqs command-lead">Loading the Drive CJCC WORLD snapshot…</p>
+        <div id="command-body"></div>
       </div>
     </main>
   </div>
@@ -237,7 +268,11 @@
     const openEl = document.getElementById("open-spline");
     const viewerWrap = document.getElementById("viewer-wrap");
     const reqsWrap = document.getElementById("reqs-wrap");
+    const commandWrap = document.getElementById("command-wrap");
+    const commandLead = document.getElementById("command-lead");
+    const commandBody = document.getElementById("command-body");
     const tabRooms = document.getElementById("tab-rooms");
+    const tabCommand = document.getElementById("tab-command");
     const tabReqs = document.getElementById("tab-reqs");
     const xlsxFile = document.getElementById("xlsx-file");
     const xlsxStatus = document.getElementById("xlsx-status");
@@ -251,6 +286,8 @@
     let catalogRooms = BUILTIN.map(normalizeRoom);
     let reqRows = [];
     let reqFileName = "";
+    let commandData = null;
+    let selectedIso = "";
     let currentView = "rooms";
     let activeRoomId = "";
 
@@ -367,13 +404,14 @@
     }
     function showView(view) {
       currentView = view;
-      const roomsOn = view === "rooms";
-      viewerWrap.classList.toggle("hidden", !roomsOn);
-      reqsWrap.classList.toggle("hidden", roomsOn);
-      openEl.classList.toggle("hidden", !roomsOn);
-      tabRooms.classList.toggle("active", roomsOn);
-      tabReqs.classList.toggle("active", !roomsOn);
-      if (roomsOn) {
+      viewerWrap.classList.toggle("hidden", view !== "rooms");
+      reqsWrap.classList.toggle("hidden", view !== "requirements");
+      commandWrap.classList.toggle("hidden", view !== "command");
+      openEl.classList.toggle("hidden", view !== "rooms");
+      tabRooms.classList.toggle("active", view === "rooms");
+      tabCommand.classList.toggle("active", view === "command");
+      tabReqs.classList.toggle("active", view === "requirements");
+      if (view === "rooms") {
         const room = allRooms().find(function (r) { return r.id === activeRoomId; }) || allRooms()[0];
         if (room) {
           nameEl.textContent = room.name;
@@ -381,13 +419,103 @@
           metaEl.textContent = (room.wing || "Custom") + " · " + (room.brief || "Spline runtime scene");
           history.replaceState(null, "", "#" + encodeURIComponent(room.id));
         }
-      } else {
+      } else if (view === "requirements") {
         nameEl.textContent = "Requirements";
         indexEl.textContent = "Workbook";
         metaEl.textContent = reqRows.length
           ? reqRows.length + " row" + (reqRows.length === 1 ? "" : "s") + (reqFileName ? " · " + reqFileName : "")
           : "Upload a .xlsx — parsed locally, never posted to Victus";
         history.replaceState(null, "", "#requirements");
+      } else {
+        nameEl.textContent = "CJCC WORLD";
+        indexEl.textContent = "Command";
+        metaEl.textContent = commandData
+          ? "Drive snapshot · " + commandData.host + " · not connected"
+          : "Drive snapshot did not load";
+        history.replaceState(null, "", "#command");
+      }
+    }
+    function renderCommand() {
+      if (!commandData) {
+        commandLead.textContent = "Command snapshot did not load from api/command.json.";
+        commandBody.innerHTML = "";
+        return;
+      }
+      const data = commandData;
+      if (!selectedIso && data.isometric_rooms && data.isometric_rooms.length) {
+        selectedIso = data.isometric_rooms[0].id;
+      }
+      const selected = (data.isometric_rooms || []).find(function (room) { return room.id === selectedIso; });
+      commandLead.textContent = data.note || "";
+      let html = '<div class="command-grid">';
+      html += '<section class="command-card"><h3>Source of truth</h3>';
+      html += '<p>' + escapeHtml(data.source_of_truth) + '</p>';
+      html += '<p class="quiet">' + escapeHtml(data.host) + ' · Pages does not host this app</p></section>';
+      html += '<section class="command-card"><h3>Stack</h3>';
+      (data.stack || []).forEach(function (item) {
+        html += '<div class="stack-row"><strong>' + escapeHtml(item.name) + '</strong><span>' +
+          escapeHtml(item.bind) + " · " + escapeHtml(item.state) + "</span></div>";
+      });
+      html += "</section>";
+      html += '<section class="command-card"><h3>Routers</h3><div class="pill-row">';
+      (data.routers || []).forEach(function (name) {
+        html += '<span class="status-pill">' + escapeHtml(name) + "</span>";
+      });
+      html += "</div></section></div>";
+      html += '<section class="command-card" style="margin-top:12px"><h3>Isometric rooms</h3>';
+      html += '<div class="iso-grid" id="iso-grid">';
+      (data.isometric_rooms || []).forEach(function (room) {
+        html += '<button type="button" class="iso-btn' + (room.id === selectedIso ? " active" : "") +
+          '" data-iso="' + escapeHtml(room.id) + '"><strong>' + escapeHtml(room.name) +
+          "</strong><small>" + escapeHtml(room.id) + "</small></button>";
+      });
+      html += "</div>";
+      html += '<p class="quiet" id="iso-detail">' +
+        (selected
+          ? escapeHtml(selected.name) + " (" + escapeHtml(selected.id) + "). " + escapeHtml(data.rooms_note || "")
+          : escapeHtml(data.rooms_note || "")) +
+        "</p></section>";
+      html += '<div class="command-grid" style="margin-top:12px">';
+      html += '<section class="command-card"><h3>Facilities</h3><ul>';
+      const facilities = data.facilities || { routes: [], gate: [] };
+      (facilities.routes || []).forEach(function (route) {
+        const fields = route.fields && route.fields.length ? " · " + route.fields.join(", ") : "";
+        html += '<li class="route"><b>' + escapeHtml(route.method) + "</b>" + escapeHtml(route.path) +
+          escapeHtml(fields) + "</li>";
+      });
+      html += "</ul><p class=\"quiet\">Creates " + escapeHtml(facilities.creates || "agents") +
+        ". Gate: " + escapeHtml((facilities.gate || []).join(", ")) +
+        ". These routes are listed only. This page does not call them.</p></section>";
+      html += '<section class="command-card"><h3>Surfaces</h3><ul>';
+      (data.surfaces || []).forEach(function (item) {
+        html += "<li><strong>" + escapeHtml(item.name) + "</strong> — " + escapeHtml(item.note) + "</li>";
+      });
+      html += "</ul></section>";
+      html += '<section class="command-card"><h3>Not in the command center</h3><ul>';
+      (data.gaps || []).forEach(function (gap) {
+        html += "<li>" + escapeHtml(gap) + "</li>";
+      });
+      html += "</ul><p class=\"quiet\">The Rooms tab is the Spline catalog on this site. Those scenes are not loaded by CJCC WORLD.</p>";
+      html += '<button type="button" class="sec-btn" id="command-open-rooms">Open Spline rooms</button></section>';
+      html += "</div>";
+      const components = data.components || [];
+      if (components.length) {
+        html += '<p class="quiet" style="margin-top:12px">Frontend components: ' +
+          escapeHtml(components.join(", ")) + "</p>";
+      }
+      commandBody.innerHTML = html;
+      commandBody.querySelectorAll("[data-iso]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectedIso = btn.getAttribute("data-iso");
+          renderCommand();
+        });
+      });
+      const openRooms = document.getElementById("command-open-rooms");
+      if (openRooms) {
+        openRooms.addEventListener("click", function () {
+          showView("rooms");
+          if (activeRoomId) selectRoom(activeRoomId);
+        });
       }
     }
     function loadSavedRequirements() {
@@ -667,6 +795,7 @@
       refreshTokenStatus();
     });
     tabRooms.addEventListener("click", function () { showView("rooms"); });
+    tabCommand.addEventListener("click", function () { showView("command"); });
     tabReqs.addEventListener("click", function () { showView("requirements"); });
     xlsxFile.addEventListener("change", function (e) {
       const file = e.target.files && e.target.files[0];
@@ -730,15 +859,36 @@
         catalogRooms = BUILTIN.map(normalizeRoom);
       }
       const locked = catalogRooms.filter(function (r) { return !r.custom; }).length;
-      brandSub.textContent = locked + " catalog rooms · SheetJS requirements · local create-room";
+      brandSub.textContent = locked + " catalog rooms · Drive command snapshot · local requirements";
+    }
+    async function loadCommand() {
+      try {
+        const res = await fetch("./api/command.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("command");
+        const data = await res.json();
+        if (!data || data.resource !== "command-center" || !Array.isArray(data.isometric_rooms)) {
+          throw new Error("shape");
+        }
+        commandData = data;
+      } catch (e) {
+        commandData = null;
+      }
+      renderCommand();
+      if (currentView === "command") showView("command");
     }
 
     refreshTokenStatus();
     loadSavedRequirements();
+    loadCommand();
     loadCatalog().then(function () {
       const hash = decodeURIComponent((location.hash || "").slice(1));
       if (hash === "requirements") {
         showView("requirements");
+        renderList((allRooms()[0] || {}).id);
+        return;
+      }
+      if (hash === "command") {
+        showView("command");
         renderList((allRooms()[0] || {}).id);
         return;
       }
