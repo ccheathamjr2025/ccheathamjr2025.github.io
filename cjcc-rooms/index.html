@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CJCC World — Compound Rooms</title>
   <script type="module" src="https://unpkg.com/@splinetool/viewer@1.10.74/build/spline-viewer.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --bg: #07090d;
@@ -46,7 +47,7 @@
     .num { color: var(--gold); font-variant-numeric: tabular-nums; font-size: 11px; }
     .room-btn small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
     .tag { font-size: 10px; color: var(--gold-2); border: 1px solid var(--line); padding: 2px 6px; border-radius: 999px; }
-    .create-panel { border-top: 1px solid var(--line); padding: 16px 18px 22px; background: #0b0e14; }
+    .create-panel { border-top: 1px solid var(--line); padding: 16px 18px 18px; background: #0b0e14; }
     .create-panel h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
     form { display: grid; gap: 8px; }
     label { display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
@@ -57,6 +58,12 @@
       border-radius: 6px; padding: 10px 12px; font-weight: 600; cursor: pointer;
     }
     .hint { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .sec-btn {
+      margin-top: 8px; background: transparent; border: 1px solid var(--line); color: var(--gold-2);
+      border-radius: 6px; padding: 8px 10px; cursor: pointer; font: inherit; font-size: 12px;
+    }
+    details.catalog-write { margin-top: 10px; color: var(--muted); font-size: 11px; }
+    details.catalog-write summary { cursor: pointer; color: var(--gold-2); }
     .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     .stage-bar {
       display: flex; justify-content: space-between; align-items: flex-start;
@@ -67,7 +74,10 @@
     .ghost {
       color: var(--gold-2); text-decoration: none; border: 1px solid var(--line);
       padding: 8px 12px; border-radius: 6px; font-size: 12px; white-space: nowrap;
+      background: transparent; cursor: pointer;
     }
+    .ghost.active { border-color: var(--gold); color: var(--gold-2); }
+    .view-tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     .viewer-wrap { position: relative; flex: 1; min-height: 0; background: #05070a; }
     .viewer-wrap spline-viewer, .viewer-wrap iframe {
       position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #05070a;
@@ -77,6 +87,30 @@
       position: absolute; z-index: 2; left: 24px; bottom: 20px;
       color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
     }
+    .reqs-wrap { flex: 1; overflow: auto; padding: 16px 24px 32px; min-height: 0; }
+    .reqs-toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      margin-bottom: 14px;
+    }
+    .reqs-toolbar input[type="file"] { max-width: 280px; font-size: 12px; }
+    .reqs-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .reqs-table th, .reqs-table td {
+      border-bottom: 1px solid var(--line); padding: 8px 8px; vertical-align: top; text-align: left;
+    }
+    .reqs-table th {
+      color: var(--gold); position: sticky; top: 0; background: #0a0d13; font-weight: 600;
+      letter-spacing: 0.04em; text-transform: uppercase; font-size: 10px;
+    }
+    .reqs-table td { max-width: 240px; }
+    .cell-clip {
+      display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .status-pill {
+      display: inline-block; border: 1px solid var(--line); border-radius: 999px;
+      padding: 2px 8px; color: var(--gold-2); font-size: 11px;
+    }
+    .empty-reqs { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 40rem; }
     @media (max-width: 860px) {
       .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
       .rail { max-height: 46vh; }
@@ -90,7 +124,7 @@
       <header class="brand">
         <p class="eyebrow">CJCC World</p>
         <h1>Compound Rooms</h1>
-        <p class="sub">14 Spline scenes · runtime viewer</p>
+        <p class="sub" id="brand-sub">14 Spline scenes · catalog + requirements</p>
       </header>
       <nav id="room-list" class="room-list" aria-label="Rooms"></nav>
       <section class="create-panel" aria-labelledby="create-title">
@@ -110,7 +144,17 @@
           </label>
           <button type="submit">Add to compound</button>
         </form>
-        <p class="hint">Custom rooms stay in this browser. The 14 finished Spline files stay locked.</p>
+        <p class="hint" id="create-hint">Custom rooms stay in this browser unless a session GitHub token is set. The 14 finished Spline files stay locked. True POST /rooms needs a backend.</p>
+        <details class="catalog-write">
+          <summary>Shared catalog write (optional)</summary>
+          <p class="hint">Pages cannot POST. A session-only fine-grained PAT (Contents: write on this repo) appends to api/rooms.json. The token is never stored in the repo or localStorage.</p>
+          <label>GitHub token
+            <input id="gh-token" type="password" autocomplete="off" placeholder="stays in this tab only">
+          </label>
+          <button type="button" class="sec-btn" id="save-token">Use token this session</button>
+          <button type="button" class="sec-btn" id="clear-token">Forget token</button>
+          <p class="hint" id="token-status"></p>
+        </details>
       </section>
     </aside>
     <main class="stage">
@@ -120,12 +164,27 @@
           <h2 id="active-name">Trading Desk</h2>
           <p id="active-meta" class="meta"></p>
         </div>
-        <a id="open-spline" class="ghost" href="#" target="_blank" rel="noopener">Open in Spline</a>
+        <div class="view-tabs">
+          <button type="button" class="ghost active" id="tab-rooms">Rooms</button>
+          <button type="button" class="ghost" id="tab-reqs">Requirements</button>
+          <a id="open-spline" class="ghost" href="#" target="_blank" rel="noopener">Open in Spline</a>
+        </div>
       </div>
       <div id="viewer-wrap" class="viewer-wrap">
         <div id="viewer-loading" class="loading">Loading Spline runtime…</div>
         <spline-viewer id="spline-viewer" loading-anim-type="spinner-small-dark"></spline-viewer>
         <iframe id="spline-frame" class="hidden" title="Spline room viewer" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
+      </div>
+      <div id="reqs-wrap" class="reqs-wrap hidden">
+        <div class="reqs-toolbar">
+          <label>Upload .xlsx
+            <input id="xlsx-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          </label>
+          <button type="button" class="sec-btn hidden" id="import-rooms">Import rooms from Notes</button>
+          <p class="hint" id="xlsx-status" style="margin:0">Parsed in this browser with SheetJS. Files are not sent to Victus or any API.</p>
+        </div>
+        <div id="reqs-empty" class="empty-reqs">Upload the CJCC requirements workbook. Expected columns: Date, Plain-language request, Refiner clarifying questions, Tightened spec, Acceptance criteria, Assigned worker, Status, Notes. If Notes contains a Spline URL, you can import that row as a room.</div>
+        <div id="reqs-table-wrap" class="hidden"></div>
       </div>
     </main>
   </div>
@@ -147,6 +206,26 @@
       { id: "compound-lobby", n: 14, name: "Compound Lobby", wing: "Arrival", fileId: "5069e897-380c-488d-8226-7ba6575a94ff", brief: "Front door of the compound." }
     ];
     const STORAGE = "cjcc-custom-rooms-v1";
+    const REQ_STORAGE = "cjcc-requirements-v1";
+    const TOKEN_KEY = "CJCC_GITHUB_TOKEN";
+    const GH = {
+      owner: "ccheathamjr2025",
+      repo: "ccheathamjr2025.github.io",
+      path: "cjcc-rooms/api/rooms.json"
+    };
+    const SPLINE_URL_RE = /https:\/\/(?:app|my|prod|draft)\.spline\.design\/[^\s)"'<>]+/gi;
+    const COL_KEYS = ["date", "request", "questions", "spec", "acceptance", "worker", "status", "notes"];
+    const COL_LABELS = {
+      date: "Date",
+      request: "Plain-language request",
+      questions: "Refiner clarifying questions",
+      spec: "Tightened spec",
+      acceptance: "Acceptance criteria",
+      worker: "Assigned worker",
+      status: "Status",
+      notes: "Notes"
+    };
+
     const listEl = document.getElementById("room-list");
     const form = document.getElementById("create-form");
     const viewer = document.getElementById("spline-viewer");
@@ -156,19 +235,59 @@
     const indexEl = document.getElementById("active-index");
     const metaEl = document.getElementById("active-meta");
     const openEl = document.getElementById("open-spline");
+    const viewerWrap = document.getElementById("viewer-wrap");
+    const reqsWrap = document.getElementById("reqs-wrap");
+    const tabRooms = document.getElementById("tab-rooms");
+    const tabReqs = document.getElementById("tab-reqs");
+    const xlsxFile = document.getElementById("xlsx-file");
+    const xlsxStatus = document.getElementById("xlsx-status");
+    const importBtn = document.getElementById("import-rooms");
+    const reqsEmpty = document.getElementById("reqs-empty");
+    const reqsTableWrap = document.getElementById("reqs-table-wrap");
+    const tokenInput = document.getElementById("gh-token");
+    const tokenStatus = document.getElementById("token-status");
+    const brandSub = document.getElementById("brand-sub");
 
+    let catalogRooms = BUILTIN.map(normalizeRoom);
+    let reqRows = [];
+    let reqFileName = "";
+    let currentView = "rooms";
+    let activeRoomId = "";
+
+    function normalizeRoom(room, index) {
+      const fileId = room.fileId || room.spline_file_id || null;
+      const url = room.url || room.spline_url || (fileId ? "https://app.spline.design/file/" + fileId : "");
+      return {
+        id: room.id || ("room-" + (index + 1)),
+        n: room.n || index + 1,
+        name: room.name || "Untitled room",
+        wing: room.wing || "Custom",
+        brief: room.brief || "",
+        fileId: fileId,
+        url: url,
+        locked: room.locked === true || room.custom !== true,
+        custom: room.custom === true,
+        source: room.source || (room.custom ? "local" : "catalog")
+      };
+    }
     function customRooms() {
-      try { return JSON.parse(localStorage.getItem(STORAGE) || "[]"); } catch (e) { return []; }
+      try { return JSON.parse(localStorage.getItem(STORAGE) || "[]").map(normalizeRoom); } catch (e) { return []; }
     }
     function saveCustom(rooms) { localStorage.setItem(STORAGE, JSON.stringify(rooms)); }
-    function allRooms() { return BUILTIN.concat(customRooms()); }
+    function allRooms() {
+      const catalog = catalogRooms.slice();
+      const ids = {};
+      catalog.forEach(function (r) { ids[r.id] = true; });
+      customRooms().forEach(function (r) { if (!ids[r.id]) catalog.push(r); });
+      return catalog;
+    }
     function fileUrl(room) {
       if (room.fileId) return "https://app.spline.design/file/" + room.fileId;
       return room.url || "";
     }
     function pad(n) { return String(n).padStart(2, "0"); }
     function escapeHtml(s) {
-      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
     function isSafeUrl(u) {
       try {
@@ -181,6 +300,29 @@
         );
       } catch (e) { return false; }
     }
+    function sessionToken() {
+      try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    }
+    function setSessionToken(value) {
+      try {
+        if (value) sessionStorage.setItem(TOKEN_KEY, value);
+        else sessionStorage.removeItem(TOKEN_KEY);
+      } catch (e) {}
+    }
+    function refreshTokenStatus() {
+      tokenStatus.textContent = sessionToken()
+        ? "Token held in this tab only. Create-room will try GitHub Contents API, then keep a local copy."
+        : "No token. Create-room uses localStorage only.";
+    }
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+    function nextRoomNumber() {
+      return allRooms().reduce(function (max, r) { return Math.max(max, Number(r.n) || 0); }, 0) + 1;
+    }
     function renderList(activeId) {
       listEl.innerHTML = "";
       allRooms().forEach(function (room) {
@@ -191,17 +333,23 @@
           '<span class="num">' + pad(room.n) + "</span>" +
           "<span><strong>" + escapeHtml(room.name) + "</strong><small>" + escapeHtml(room.wing || "Custom") + "</small></span>" +
           (room.custom ? '<span class="tag">new</span>' : "");
-        btn.addEventListener("click", function () { selectRoom(room.id); });
+        btn.addEventListener("click", function () {
+          showView("rooms");
+          selectRoom(room.id);
+        });
         listEl.appendChild(btn);
       });
     }
     function selectRoom(id) {
       const room = allRooms().find(function (r) { return r.id === id; });
       if (!room) return;
+      activeRoomId = id;
       const url = fileUrl(room);
-      nameEl.textContent = room.name;
-      indexEl.textContent = "Room " + pad(room.n);
-      metaEl.textContent = (room.wing || "Custom") + " · " + (room.brief || "Spline runtime scene");
+      if (currentView === "rooms") {
+        nameEl.textContent = room.name;
+        indexEl.textContent = "Room " + pad(room.n);
+        metaEl.textContent = (room.wing || "Custom") + " · " + (room.brief || "Spline runtime scene");
+      }
       openEl.href = url;
       loading.classList.remove("hidden");
       loading.textContent = "Loading Spline runtime…";
@@ -215,38 +363,389 @@
       }
       window.setTimeout(function () { loading.classList.add("hidden"); }, 1200);
       renderList(id);
-      history.replaceState(null, "", "#" + encodeURIComponent(id));
+      if (currentView === "rooms") history.replaceState(null, "", "#" + encodeURIComponent(id));
     }
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      const name = document.getElementById("room-name").value.trim();
-      const wing = document.getElementById("room-wing").value.trim() || "Custom";
-      const url = document.getElementById("room-url").value.trim();
-      const brief = document.getElementById("room-brief").value.trim();
+    function showView(view) {
+      currentView = view;
+      const roomsOn = view === "rooms";
+      viewerWrap.classList.toggle("hidden", !roomsOn);
+      reqsWrap.classList.toggle("hidden", roomsOn);
+      openEl.classList.toggle("hidden", !roomsOn);
+      tabRooms.classList.toggle("active", roomsOn);
+      tabReqs.classList.toggle("active", !roomsOn);
+      if (roomsOn) {
+        const room = allRooms().find(function (r) { return r.id === activeRoomId; }) || allRooms()[0];
+        if (room) {
+          nameEl.textContent = room.name;
+          indexEl.textContent = "Room " + pad(room.n);
+          metaEl.textContent = (room.wing || "Custom") + " · " + (room.brief || "Spline runtime scene");
+          history.replaceState(null, "", "#" + encodeURIComponent(room.id));
+        }
+      } else {
+        nameEl.textContent = "Requirements";
+        indexEl.textContent = "Workbook";
+        metaEl.textContent = reqRows.length
+          ? reqRows.length + " row" + (reqRows.length === 1 ? "" : "s") + (reqFileName ? " · " + reqFileName : "")
+          : "Upload a .xlsx — parsed locally, never posted to Victus";
+        history.replaceState(null, "", "#requirements");
+      }
+    }
+    function loadSavedRequirements() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(REQ_STORAGE) || "null");
+        if (saved && Array.isArray(saved.rows)) {
+          reqRows = saved.rows;
+          reqFileName = saved.fileName || "";
+          renderRequirements();
+        }
+      } catch (e) {}
+    }
+    function saveRequirements() {
+      localStorage.setItem(REQ_STORAGE, JSON.stringify({ fileName: reqFileName, rows: reqRows }));
+    }
+    function normalizeHeader(h) {
+      return String(h || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+    }
+    function mapColumns(headers) {
+      const idx = {};
+      headers.forEach(function (h, i) {
+        const n = normalizeHeader(h);
+        if (!n) return;
+        if (n === "date" || n.indexOf("date") === 0) idx.date = i;
+        else if (n.indexOf("plain") !== -1 && n.indexOf("request") !== -1) idx.request = i;
+        else if (n.indexOf("clarifying") !== -1 || (n.indexOf("refiner") !== -1 && n.indexOf("question") !== -1)) idx.questions = i;
+        else if (n.indexOf("acceptance") !== -1) idx.acceptance = i;
+        else if (n.indexOf("tightened") !== -1 || n === "spec") idx.spec = i;
+        else if (n.indexOf("assigned") !== -1 || n === "worker") idx.worker = i;
+        else if (n === "status") idx.status = i;
+        else if (n === "notes" || n.indexOf("note") === 0) idx.notes = i;
+      });
+      return idx;
+    }
+    function excelDate(v) {
+      if (v == null || v === "") return "";
+      if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime())) {
+        return v.toISOString().slice(0, 10);
+      }
+      if (typeof v === "number" && v > 20000 && v < 80000) {
+        const utc = new Date(Math.round((v - 25569) * 86400 * 1000));
+        return utc.toISOString().slice(0, 10);
+      }
+      return String(v).trim();
+    }
+    function cellText(v) {
+      if (v == null || v === "") return "";
+      if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v.getTime())) {
+        return v.toISOString().slice(0, 10);
+      }
+      return String(v).trim();
+    }
+    function splineUrlsIn(text) {
+      const found = String(text || "").match(SPLINE_URL_RE) || [];
+      const out = [];
+      const seen = {};
+      found.forEach(function (raw) {
+        const url = raw.replace(/[.,;]+$/, "");
+        if (isSafeUrl(url) && !seen[url]) { seen[url] = true; out.push(url); }
+      });
+      return out;
+    }
+    function pickSheet(wb) {
+      const names = wb.SheetNames || [];
+      const prefer = names.find(function (n) { return /project needs/i.test(n); });
+      return wb.Sheets[prefer || names[0]];
+    }
+    function parseWorkbook(wb, fileName) {
+      if (typeof XLSX === "undefined") throw new Error("SheetJS did not load");
+      const sheet = pickSheet(wb);
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
+      if (!rows.length) throw new Error("The workbook has no rows");
+      const idx = mapColumns(rows[0]);
+      if (idx.request == null && idx.notes == null) {
+        throw new Error("Need columns for Plain-language request and/or Notes");
+      }
+      const parsed = [];
+      for (let r = 1; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const rec = {};
+        COL_KEYS.forEach(function (key) {
+          const i = idx[key];
+          rec[key] = i == null ? "" : (key === "date" ? excelDate(row[i]) : cellText(row[i]));
+        });
+        if (!rec.request && !rec.notes && !rec.spec) continue;
+        rec.spline_urls = splineUrlsIn(rec.notes);
+        rec.id = "req-" + r;
+        parsed.push(rec);
+      }
+      reqRows = parsed;
+      reqFileName = fileName || "";
+      saveRequirements();
+      renderRequirements();
+      showView("requirements");
+    }
+    function renderRequirements() {
+      const importable = reqRows.filter(function (row) { return row.spline_urls && row.spline_urls.length; });
+      importBtn.classList.toggle("hidden", importable.length === 0);
+      importBtn.textContent = "Import " + importable.length + " room" + (importable.length === 1 ? "" : "s") + " from Notes";
+      if (!reqRows.length) {
+        reqsEmpty.classList.remove("hidden");
+        reqsTableWrap.classList.add("hidden");
+        reqsTableWrap.innerHTML = "";
+        xlsxStatus.textContent = "Parsed in this browser with SheetJS. Files are not sent to Victus or any API.";
+        return;
+      }
+      reqsEmpty.classList.add("hidden");
+      reqsTableWrap.classList.remove("hidden");
+      xlsxStatus.textContent = reqRows.length + " row" + (reqRows.length === 1 ? "" : "s") +
+        (reqFileName ? " from " + reqFileName : "") +
+        " · local only" +
+        (importable.length ? " · " + importable.length + " with Spline URL in Notes" : "");
+      let html = "<table class=\"reqs-table\"><thead><tr>";
+      COL_KEYS.forEach(function (key) { html += "<th>" + escapeHtml(COL_LABELS[key]) + "</th>"; });
+      html += "</tr></thead><tbody>";
+      reqRows.forEach(function (row) {
+        html += "<tr>";
+        COL_KEYS.forEach(function (key) {
+          const val = row[key] || "";
+          if (key === "status") {
+            html += "<td><span class=\"status-pill\">" + escapeHtml(val || "—") + "</span></td>";
+          } else {
+            html += "<td><div class=\"cell-clip\">" + escapeHtml(val || "—") + "</div></td>";
+          }
+        });
+        html += "</tr>";
+      });
+      html += "</tbody></table>";
+      reqsTableWrap.innerHTML = html;
+      if (currentView === "requirements") {
+        metaEl.textContent = reqRows.length + " row" + (reqRows.length === 1 ? "" : "s") + (reqFileName ? " · " + reqFileName : "");
+      }
+    }
+    async function githubAppendRooms(newRooms) {
+      const token = sessionToken();
+      if (!token || !newRooms.length) return { ok: false, skipped: true };
+      const getRes = await fetch(
+        "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + GH.path,
+        {
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      );
+      if (!getRes.ok) throw new Error("GitHub catalog GET " + getRes.status);
+      const file = await getRes.json();
+      const current = JSON.parse(atob(file.content.replace(/\n/g, "")));
+      current.rooms = (current.rooms || []).concat(newRooms.map(function (room) {
+        return {
+          id: room.id,
+          n: room.n,
+          name: room.name,
+          wing: room.wing,
+          brief: room.brief,
+          spline_file_id: room.fileId,
+          spline_url: fileUrl(room),
+          locked: false,
+          custom: true,
+          source: "github",
+          created_at: new Date().toISOString()
+        };
+      }));
+      current.generated_at = new Date().toISOString();
+      const putRes = await fetch(
+        "https://api.github.com/repos/" + GH.owner + "/" + GH.repo + "/contents/" + GH.path,
+        {
+          method: "PUT",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: "feat: append room metadata on cjcc-rooms catalog",
+            content: utf8ToBase64(JSON.stringify(current, null, 2) + "\n"),
+            sha: file.sha,
+            branch: "main"
+          })
+        }
+      );
+      if (!putRes.ok) throw new Error("GitHub catalog PUT " + putRes.status);
+      return { ok: true };
+    }
+    function addCustomRooms(roomsToAdd) {
+      const existing = customRooms();
+      const seen = {};
+      allRooms().forEach(function (r) {
+        seen[r.id] = true;
+        if (r.fileId) seen["file:" + r.fileId] = true;
+        if (r.url) seen["url:" + r.url] = true;
+      });
+      const added = [];
+      roomsToAdd.forEach(function (room) {
+        const url = fileUrl(room);
+        const keyFile = room.fileId ? "file:" + room.fileId : "";
+        const keyUrl = url ? "url:" + url : "";
+        if ((keyFile && seen[keyFile]) || (keyUrl && seen[keyUrl]) || seen[room.id]) return;
+        const record = normalizeRoom({
+          id: room.id || ("custom-" + Date.now() + "-" + added.length),
+          n: nextRoomNumber() + added.length,
+          name: room.name,
+          wing: room.wing || "Imported",
+          brief: room.brief || "",
+          fileId: room.fileId || null,
+          url: url,
+          custom: true,
+          locked: false,
+          source: room.source || "local"
+        });
+        existing.push(record);
+        added.push(record);
+        seen[record.id] = true;
+        if (record.fileId) seen["file:" + record.fileId] = true;
+        if (record.url) seen["url:" + record.url] = true;
+      });
+      if (added.length) saveCustom(existing);
+      return added;
+    }
+    async function createRoomFromFields(name, wing, url, brief, source) {
       if (!isSafeUrl(url)) {
         loading.classList.remove("hidden");
         loading.textContent = "Use an https Spline URL (app / my / prod / draft.spline.design).";
-        return;
+        return null;
       }
       const fileMatch = url.match(/\/file\/([0-9a-f-]{36})/i);
-      const rooms = customRooms();
-      rooms.push({
+      const room = {
         id: "custom-" + Date.now(),
-        n: 14 + rooms.length + 1,
+        n: nextRoomNumber(),
         name: name,
-        wing: wing,
-        brief: brief,
+        wing: wing || "Custom",
+        brief: brief || "",
         url: url,
         fileId: fileMatch ? fileMatch[1] : null,
-        custom: true
+        custom: true,
+        source: source || "local"
+      };
+      const added = addCustomRooms([room]);
+      if (!added.length) return null;
+      try {
+        const gh = await githubAppendRooms(added);
+        if (gh.ok) added[0].source = "github";
+      } catch (err) {
+        loading.classList.remove("hidden");
+        loading.textContent = "Saved locally. Catalog write failed (no leak).";
+      }
+      return added[0];
+    }
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      createRoomFromFields(
+        document.getElementById("room-name").value.trim(),
+        document.getElementById("room-wing").value.trim() || "Custom",
+        document.getElementById("room-url").value.trim(),
+        document.getElementById("room-brief").value.trim(),
+        "form"
+      ).then(function (room) {
+        if (!room) return;
+        form.reset();
+        showView("rooms");
+        selectRoom(room.id);
       });
-      saveCustom(rooms);
-      form.reset();
-      selectRoom(rooms[rooms.length - 1].id);
     });
-    const start = decodeURIComponent((location.hash || "").slice(1));
-    const first = allRooms().find(function (r) { return r.id === start; }) || allRooms()[0];
-    selectRoom(first.id);
+    document.getElementById("save-token").addEventListener("click", function () {
+      const value = tokenInput.value.trim();
+      tokenInput.value = "";
+      if (!value) { refreshTokenStatus(); return; }
+      setSessionToken(value);
+      refreshTokenStatus();
+    });
+    document.getElementById("clear-token").addEventListener("click", function () {
+      setSessionToken("");
+      tokenInput.value = "";
+      refreshTokenStatus();
+    });
+    tabRooms.addEventListener("click", function () { showView("rooms"); });
+    tabReqs.addEventListener("click", function () { showView("requirements"); });
+    xlsxFile.addEventListener("change", function (e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (!/\.xlsx$/i.test(file.name)) {
+        xlsxStatus.textContent = "Use a .xlsx workbook.";
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        xlsxStatus.textContent = "Workbook is over 5 MB. Trim it and retry locally.";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        try {
+          const data = new Uint8Array(ev.target.result);
+          const wb = XLSX.read(data, { type: "array", cellDates: true });
+          parseWorkbook(wb, file.name);
+        } catch (err) {
+          xlsxStatus.textContent = "Could not parse that workbook in the browser.";
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+    importBtn.addEventListener("click", function () {
+      const pending = [];
+      reqRows.forEach(function (row) {
+        (row.spline_urls || []).forEach(function (url) {
+          const name = (row.spec || row.request || "Imported room").split(/\n/)[0].slice(0, 80);
+          pending.push({
+            id: "xlsx-" + Date.now() + "-" + pending.length,
+            name: name,
+            wing: "Imported",
+            brief: (row.acceptance || row.request || "").slice(0, 240),
+            url: url,
+            custom: true,
+            source: "xlsx-notes"
+          });
+        });
+      });
+      const added = addCustomRooms(pending);
+      githubAppendRooms(added).catch(function () {});
+      xlsxStatus.textContent = added.length
+        ? "Imported " + added.length + " room" + (added.length === 1 ? "" : "s") + " from Notes into this browser catalog."
+        : "No new rooms. Spline URLs in Notes already match the catalog.";
+      if (added.length) {
+        showView("rooms");
+        selectRoom(added[0].id);
+      }
+    });
+
+    async function loadCatalog() {
+      try {
+        const res = await fetch("./api/rooms.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("catalog");
+        const data = await res.json();
+        if (data && Array.isArray(data.rooms) && data.rooms.length) {
+          catalogRooms = data.rooms.map(normalizeRoom);
+        }
+      } catch (e) {
+        catalogRooms = BUILTIN.map(normalizeRoom);
+      }
+      const locked = catalogRooms.filter(function (r) { return !r.custom; }).length;
+      brandSub.textContent = locked + " catalog rooms · SheetJS requirements · local create-room";
+    }
+
+    refreshTokenStatus();
+    loadSavedRequirements();
+    loadCatalog().then(function () {
+      const hash = decodeURIComponent((location.hash || "").slice(1));
+      if (hash === "requirements") {
+        showView("requirements");
+        renderList((allRooms()[0] || {}).id);
+        return;
+      }
+      showView("rooms");
+      const first = allRooms().find(function (r) { return r.id === hash; }) || allRooms()[0];
+      if (first) selectRoom(first.id);
+    });
   </script>
 </body>
 </html>

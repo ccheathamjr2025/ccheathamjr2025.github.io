@@ -1,0 +1,19 @@
+{
+  "service": "cjcc-rooms",
+  "api_version": 1,
+  "host": "GitHub Pages (static)",
+  "backend": "none",
+  "true_post": "needs a FastAPI (or other) host; Pages cannot run it",
+  "xlsx": "client-side SheetJS only; files never leave the browser; no Victus upload",
+  "endpoints": {
+    "GET /rooms": {
+      "implemented": true,
+      "pages_url": "./rooms.json",
+      "also": "../rooms.json"
+    },
+    "POST /rooms": {
+      "implemented": false,
+      "pages_fallback": "GitHub Contents API when a session-only token is present; otherwise browser localStorage"
+    }
+  }
+}
