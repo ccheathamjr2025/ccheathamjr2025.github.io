@@ -14,6 +14,11 @@
     "POST /rooms": {
       "implemented": false,
       "pages_fallback": "GitHub Contents API when a session-only token is present; otherwise browser localStorage"
+    },
+    "GET /command": {
+      "implemented": true,
+      "pages_url": "./command.json",
+      "note": "Read-only snapshot of Drive CJCC WORLD. Not a live FastAPI proxy. Pages does not call Victus."
     }
   }
 }

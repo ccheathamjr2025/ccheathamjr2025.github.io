@@ -1,0 +1,55 @@
+{
+  "api_version": 1,
+  "resource": "command-center",
+  "source_of_truth": "Drive CJCC WORLD",
+  "host": "Victus 16",
+  "wired_to_pages": false,
+  "calls_backend": false,
+  "checked_at": "2026-12-13T17:55:00-05:00",
+  "note": "Read-only snapshot. Drive CJCC WORLD on Victus is the command center. This page does not call FastAPI and cannot create rooms there.",
+  "stack": [
+    {"id": "fastapi", "name": "FastAPI", "bind": "localhost:8000", "state": "Victus only"},
+    {"id": "vite", "name": "Vite", "bind": "localhost:3000", "state": "Victus only"},
+    {"id": "sqlite", "name": "SQLite", "bind": "cjcc_world.db", "state": "Victus only"}
+  ],
+  "routers": ["agents", "tasks", "mail", "decisions", "vault", "toolbox", "comms", "signals", "desks", "facilities"],
+  "surfaces": [
+    {"name": "Chat", "note": "Command center chat"},
+    {"name": "TradingView webhook", "note": "Signals router"},
+    {"name": "FIRE / SKIP", "note": "Trade loop, per-tap confirm"},
+    {"name": "Push", "note": "Laptop and phone"},
+    {"name": "DeskPanel", "note": "Desk surface"},
+    {"name": "LiveOffice", "note": "2D floor plan"},
+    {"name": "HubDashboard", "note": "Dots are cosmetic"}
+  ],
+  "isometric_rooms": [
+    {"id": "penthouse", "name": "Penthouse"},
+    {"id": "exec_suite", "name": "Executive suite"},
+    {"id": "ops_hq", "name": "Operations HQ"},
+    {"id": "ci_lab", "name": "CI lab"},
+    {"id": "quant", "name": "Quant"},
+    {"id": "d6d", "name": "D6D"},
+    {"id": "gov", "name": "Governance"},
+    {"id": "expansion", "name": "Expansion"},
+    {"id": "brain", "name": "Brain"}
+  ],
+  "rooms_note": "Hardcoded in frontend rooms.ts. No create or update route. Facilities adds agents, not rooms.",
+  "facilities": {
+    "gate": ["cj_penthouse", "ceo_avery"],
+    "creates": "agents",
+    "routes": [
+      {"method": "GET", "path": "/api/facilities/status"},
+      {"method": "GET", "path": "/api/facilities/diagnose/{agent_id}"},
+      {"method": "POST", "path": "/api/facilities/add-agent", "fields": ["id", "name", "role", "model", "wing"]},
+      {"method": "POST", "path": "/api/facilities/rename-agent"},
+      {"method": "POST", "path": "/api/facilities/retire-agent"}
+    ]
+  },
+  "components": ["BackRoom", "DecisionBrief", "DeskPanel", "HubDashboard", "IsometricMap", "LiveOffice", "MobileNav", "Sidebar", "SmartInbox", "Toolbox", "TopBar", "TradeDesk"],
+  "gaps": [
+    "No /api/rooms and no create-room control in the command center",
+    "No three, React Three Fiber, or Spline viewer in the command center frontend",
+    "No GLB files under frontend/public/rooms",
+    "GitHub Pages does not host this FastAPI app"
+  ]
+}
