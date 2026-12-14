@@ -1,0 +1,8 @@
+# backend
+backend/.venv/
+backend/cjcc_world.db
+backend/**/__pycache__/
+*.pyc
+# frontend
+frontend/node_modules/
+frontend/dist/
