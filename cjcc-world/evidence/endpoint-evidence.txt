@@ -1,0 +1,19 @@
+executive   rooms=2 agents=1 tasks=1 domain=decisions(5)
+operations  rooms=2 agents=1 tasks=1 domain=services(3)
+markets     rooms=1 agents=2 tasks=1 domain=signals(2)
+comms       rooms=1 agents=0 tasks=0 domain=comms(4)
+governance  rooms=1 agents=1 tasks=1 domain=vault(4)
+commerce    rooms=2 agents=0 tasks=0 domain=deals(2)
+benefits    rooms=1 agents=0 tasks=0 domain=claims(1)
+concierge   rooms=2 agents=0 tasks=0 domain=jobs(2)
+creative    rooms=1 agents=0 tasks=1 domain=products(2)
+penthouse   rooms=1 agents=1 tasks=0 domain=-(0)
+
+=== FIRE hard-limit check (must be submitted:false) ===
+{"id":1,"submitted":false,"state":"staged","reason":"No broker wired and no unattended auto-submit. One-tap FIRE is Cj only, on Victus."}
+=== toolbox (plugins/extensions) ===
+plugins: ['Agent comms bridge', 'FIRE / SKIP', 'Notion → OneDrive stager', 'TradingView webhook']
+extensions: ['Push (laptop + phone)', 'SheetJS xlsx', 'Spline viewer']
+=== vault (metadata only, no secrets) ===
+items: ['Tradier API credentials', 'TradingView webhook secret', 'Notion → OneDrive stager token', 'Vault policy']
+any has_secret=1? False
