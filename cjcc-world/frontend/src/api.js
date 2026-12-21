@@ -13,4 +13,6 @@ export const api = {
   sendComm: (body) => post('/api/comms', body),
   sendMail: (body) => post('/api/mail', body),
   addAgent: (body) => post('/api/facilities/add-agent', body),
+  overview: () => j('/api/overview'),
+  reviewDecision: (id) => j(`/api/decisions/${id}/confirm`, { method: 'POST' }),
 }

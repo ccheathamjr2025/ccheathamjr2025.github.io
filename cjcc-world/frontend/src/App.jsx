@@ -137,7 +137,69 @@ function AddAgent({ onAdd, result }) {
   )
 }
 
-function OfficeDetail({ data, onFire, fireResult, onSend, onAdd, addResult }) {
+function Overview({ o }) {
+  if (!o) return null
+  const tiles = [
+    ['Rooms', o.rooms], ['Agents', o.agents_active], ['Desks', o.desks],
+    ['Open tasks', o.open_tasks], ['Decisions pending', o.decisions_pending],
+    ['Signals staged', o.signals_staged], ['Deals', o.deals], ['Claims', o.claims],
+    ['Jobs', o.jobs], ['Products', o.products], ['Unread mail', o.mail_unread],
+  ]
+  return (
+    <div className="panel">
+      <h4>Command overview</h4>
+      <div className="tiles">
+        {tiles.map(([k, v]) => (
+          <div className="tile" key={k}><div className="tv">{v}</div><div className="tk">{k}</div></div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ComposeMail({ onSend }) {
+  const [to, setTo] = useState('cj_penthouse')
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('')
+  return (
+    <div className="panel">
+      <h4>Compose mail (compound-internal)</h4>
+      <div className="form">
+        <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="to" />
+        <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="subject" />
+        <input value={body} onChange={(e) => setBody(e.target.value)} placeholder="body" className="grow" />
+        <button className="go" disabled={!body}
+                onClick={() => { onSend({ sender: 'coo_marcus', recipient: to, subject, body }); setSubject(''); setBody('') }}>Send</button>
+      </div>
+      <div className="note">Internal only — no external mail ever leaves the project.</div>
+    </div>
+  )
+}
+
+function Decisions({ rows, onReview }) {
+  if (!rows?.length) return null
+  return (
+    <div className="panel">
+      <h4>Decisions <span className="count">{rows.length}</span></h4>
+      <table>
+        <thead><tr><th>id</th><th>title</th><th>status</th><th></th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{r.id}</td><td>{r.title}</td><td>{r.status}</td>
+              <td>{String(r.status).startsWith('PENDING')
+                ? <button className="skip" onClick={() => onReview(r.id)}>Mark reviewed</button>
+                : '✓'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="note warn">Canonical confirmation is Cj's; "Mark reviewed" is reference-only.</div>
+    </div>
+  )
+}
+
+function OfficeDetail({ data, onFire, fireResult, onSend, onAdd, addResult, onSendMail, onReview }) {
   if (!data) return <div className="detail empty">Select an office to load its data.</div>
   const m = WING_META[data.desk.id] || {}
   const dom = m.dom && data[m.dom]
@@ -152,7 +214,7 @@ function OfficeDetail({ data, onFire, fireResult, onSend, onAdd, addResult }) {
       {id === 'markets' && dom
         ? <MarketsFire signals={dom} onFire={onFire} fireResult={fireResult} />
         : id === 'executive' && dom
-        ? <Table title="Decisions (PENDING CJ CONFIRMATION)" rows={dom} cols={['id', 'title', 'status']} />
+        ? <Decisions rows={dom} onReview={onReview} />
         : id === 'operations' && dom
         ? <Table title="Services" rows={dom} cols={['name', 'bind', 'state']} />
         : id === 'comms' && dom
@@ -169,7 +231,9 @@ function OfficeDetail({ data, onFire, fireResult, onSend, onAdd, addResult }) {
         ? <Table title="Products" rows={dom} cols={['title', 'channel', 'status']} />
         : null}
       {id === 'comms' && <Compose onSend={onSend} />}
+      {id === 'comms' && <ComposeMail onSend={onSendMail} />}
       {id === 'operations' && <AddAgent onAdd={onAdd} result={addResult} />}
+      {id === 'penthouse' && <Overview o={data.overview} />}
     </div>
   )
 }
@@ -199,7 +263,9 @@ export default function App() {
   const reload = () => sel && api.office(sel).then(setData)
   const onFire = (sid) => api.fire(sid).then(setFireResult)
   const onSend = (body) => api.sendComm(body).then(reload)
+  const onSendMail = (body) => api.sendMail(body).then(reload)
   const onAdd = (body) => api.addAgent(body).then((r) => { setAddResult(r); reload() })
+  const onReview = (id) => api.reviewDecision(id).then(reload)
 
   return (
     <div className="app">
@@ -211,7 +277,8 @@ export default function App() {
           ))}
         </nav>
         <OfficeDetail data={data} onFire={onFire} fireResult={fireResult}
-                      onSend={onSend} onAdd={onAdd} addResult={addResult} />
+                      onSend={onSend} onAdd={onAdd} addResult={addResult}
+                      onSendMail={onSendMail} onReview={onReview} />
       </div>
       <footer className="foot">
         Reference build · FastAPI :8000 · Vite :3000 · SQLite · no Streamlit ·

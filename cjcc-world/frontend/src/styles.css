@@ -75,3 +75,8 @@ th { color: var(--dim); font-weight: 600; font-size: 11px; text-transform: upper
 .form .go { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
   padding: 8px 16px; font-weight: 700; cursor: pointer; }
 .form .go:disabled { opacity: .4; cursor: not-allowed; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.tile { background: #0e1530; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.tile .tv { font-size: 26px; font-weight: 800; color: var(--accent); }
+.tile .tk { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }

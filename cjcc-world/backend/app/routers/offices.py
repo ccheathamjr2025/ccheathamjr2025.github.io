@@ -50,4 +50,32 @@ def office(desk: str):
         payload[label] = rows(f"SELECT * FROM {table}"
                               + (" WHERE desk=?" if table == "tasks" else ""),
                               (desk,) if table == "tasks" else ())
+    if desk == "penthouse":
+        payload["overview"] = _overview()
     return payload
+
+
+def _count(sql, params=()):
+    return one(sql, params)["n"]
+
+
+def _overview():
+    return {
+        "rooms": _count("SELECT COUNT(*) n FROM rooms"),
+        "agents_active": _count("SELECT COUNT(*) n FROM agents WHERE status='active'"),
+        "desks": _count("SELECT COUNT(*) n FROM desks"),
+        "open_tasks": _count("SELECT COUNT(*) n FROM tasks WHERE status='open'"),
+        "decisions_pending": _count("SELECT COUNT(*) n FROM decisions WHERE status LIKE 'PENDING%'"),
+        "signals_staged": _count("SELECT COUNT(*) n FROM signals WHERE staged=1 AND fired=0"),
+        "deals": _count("SELECT COUNT(*) n FROM deals"),
+        "claims": _count("SELECT COUNT(*) n FROM claims"),
+        "jobs": _count("SELECT COUNT(*) n FROM jobs"),
+        "products": _count("SELECT COUNT(*) n FROM products"),
+        "mail_unread": _count("SELECT COUNT(*) n FROM mail WHERE unread=1"),
+        "services": rows("SELECT * FROM facilities_status"),
+    }
+
+
+@router.get("/overview")
+def overview():
+    return _overview()
