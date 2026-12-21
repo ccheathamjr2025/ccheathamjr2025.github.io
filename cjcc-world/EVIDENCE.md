@@ -70,3 +70,12 @@ agents after: ceo_avery, coo_marcus, golden_eye, optimus, cj_penthouse, gemini_s
 ```
 New screenshots: 12-comms-compose.png, 13-operations-add-agent.png.
 Rooms now expose an "Open 3D ↗" link (Spline file id) per room.
+
+## Update 2026-12-21 — cutover kit (sandbox-tested)
+- `cutover/consolidate.sh` (portable copy-newer) verified: copies newer/missing
+  only, never overwrites a newer official file, excludes node_modules/.venv/
+  __pycache__/.git/*.pyc, leaves sources intact, logs each file to path-map.md.
+  DRY=1 writes nothing; real run copies.
+- `cutover/{run,consolidate}.ps1` for Windows (robocopy /XO, no /MOV/no /MIR).
+- `cutover/verify.sh` hits every endpoint + FIRE block + no-secrets check.
+- `cutover/CHECKLIST.md` has the ordered steps and hard limits.
