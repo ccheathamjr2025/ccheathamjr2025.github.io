@@ -1,0 +1,202 @@
+//@version=5
+// =============================================================================
+// CJCC WORLD — Instant Wick S/R  (indicator-only; places NO orders)
+// -----------------------------------------------------------------------------
+// What it does
+//   1) Finds support/resistance from swing pivots and SCORES each level by how
+//      many times price has touched it (more touches = stronger level).
+//   2) Fires the "Wick-to-Close Reversal" signal when a candle's wick stabs a
+//      high-scoring level AND tags a PRIOR candle's close within a cent-style
+//      tolerance, at a real local extreme, then REJECTS (closes back away).
+//   3) Projects the next levels FORWARD to the right: daily pivots (PP/R1/S1/
+//      R2/S2) and optional Fib extensions, so you see where price is headed.
+//
+// Scope: indicator(overlay=true). It marks levels + fires alertcondition only.
+//        It cannot and does not submit trades. (CJCC hard limit: no trades.)
+// =============================================================================
+indicator("CJCC Instant Wick S/R", shorttitle="CJCC WickSR", overlay=true,
+     max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+// ----------------------------- Inputs ---------------------------------------
+grpP   = "Pivots / Levels"
+left   = input.int(8,  "Pivot left bars",  minval=1, group=grpP)
+right  = input.int(8,  "Pivot right bars", minval=1, group=grpP)
+maxLv  = input.int(12, "Max levels kept each side", minval=1, maxval=60, group=grpP)
+mergeT = input.float(0.25, "Merge levels within (ATR x)", minval=0.0, step=0.05, group=grpP,
+     tooltip="Nearby pivots are treated as the SAME level and their touch-count is summed.")
+minScore = input.int(2, "Min touches to draw a level", minval=1, group=grpP)
+
+grpW   = "Wick-to-Close Reversal"
+tol    = input.float(0.01, "Close-tag tolerance ($)", minval=0.0, step=0.01, group=grpW,
+     tooltip="Wick must come within this many $ of a PRIOR candle's close. Default 1 cent.")
+lookb  = input.int(60, "Prior-close lookback (bars)", minval=5, group=grpW)
+exLen  = input.int(10, "Local-extreme window", minval=2, group=grpW,
+     tooltip="Wick must be the highest high / lowest low over this window (a real extreme).")
+needScore = input.int(3, "Min level score for signal", minval=1, group=grpW)
+
+grpF   = "Forward Projection"
+showDP = input.bool(true,  "Project daily pivots (PP/R1/S1/R2/S2)", group=grpF)
+showFib= input.bool(true,  "Project Fib extensions of last swing",  group=grpF)
+projN  = input.int(40, "Project this many bars to the right", minval=5, group=grpF)
+
+grpC   = "Colors"
+cRes   = input.color(color.new(color.red,0),   "Resistance", group=grpC)
+cSup   = input.color(color.new(color.teal,0),  "Support",    group=grpC)
+cProj  = input.color(color.new(color.orange,0),"Projection", group=grpC)
+
+// ----------------------------- Helpers ---------------------------------------
+atr = ta.atr(14)
+mergeDist = atr * mergeT
+
+// Level store: price + score (touch count). Parallel arrays, by side.
+var float[] resP = array.new_float()
+var int[]   resC = array.new_int()
+var float[] supP = array.new_float()
+var int[]   supC = array.new_int()
+
+// Add or merge a pivot into a side's store, then keep the strongest maxLv.
+addLevel(float[] pArr, int[] cArr, float price) =>
+    merged = false
+    n = array.size(pArr)
+    for i = 0 to (n > 0 ? n - 1 : na)
+        if not merged and math.abs(array.get(pArr, i) - price) <= mergeDist
+            // weighted blend toward the new touch, bump score
+            c  = array.get(cArr, i)
+            pv = array.get(pArr, i)
+            array.set(pArr, i, (pv * c + price) / (c + 1))
+            array.set(cArr, i, c + 1)
+            merged := true
+    if not merged
+        array.push(pArr, price)
+        array.push(cArr, 1)
+    // trim weakest if over capacity
+    while array.size(pArr) > maxLv
+        // find min score index
+        mi = 0
+        for j = 1 to array.size(cArr) - 1
+            if array.get(cArr, j) < array.get(cArr, mi)
+                mi := j
+        array.remove(pArr, mi)
+        array.remove(cArr, mi)
+
+// Best score near a given price on a side (for signal gating / drawing).
+scoreNear(float[] pArr, int[] cArr, float price) =>
+    best = 0
+    for i = 0 to (array.size(pArr) > 0 ? array.size(pArr) - 1 : na)
+        if math.abs(array.get(pArr, i) - price) <= mergeDist
+            best := math.max(best, array.get(cArr, i))
+    best
+
+// ----------------------------- Pivots -> levels ------------------------------
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low,  left, right)
+if not na(ph)
+    addLevel(resP, resC, ph)
+if not na(pl)
+    addLevel(supP, supC, pl)
+
+// --------------------- Wick-to-Close Reversal signal -------------------------
+// Prior close within tolerance of this bar's wick tip
+priorCloseTag(float wickTip) =>
+    hit = false
+    for k = 2 to lookb
+        if math.abs(close[k] - wickTip) <= tol
+            hit := true
+    hit
+
+localHigh = ta.highest(high, exLen) == high
+localLow  = ta.lowest(low,  exLen) == low
+
+upWickTip  = high
+dnWickTip  = low
+bodyTop    = math.max(open, close)
+bodyBot    = math.min(open, close)
+
+// Bearish reversal: upper wick stabs resistance + tags a prior close, real high,
+// and the candle closes back BELOW that wick (rejection).
+resScore = scoreNear(resP, resC, upWickTip)
+bearWick = resScore >= needScore and localHigh and priorCloseTag(upWickTip) and
+           (high - bodyTop) > (bodyTop - bodyBot) * 0.5 and close < open
+
+// Bullish reversal: lower wick stabs support + tags a prior close, real low,
+// and the candle closes back ABOVE that wick (rejection).
+supScore = scoreNear(supP, supC, dnWickTip)
+bullWick = supScore >= needScore and localLow and priorCloseTag(dnWickTip) and
+           (bodyBot - low) > (bodyTop - bodyBot) * 0.5 and close > open
+
+plotshape(bearWick, title="Bear wick reversal", style=shape.triangledown,
+     location=location.abovebar, color=cRes, size=size.small, text="W↓",
+     textcolor=cRes)
+plotshape(bullWick, title="Bull wick reversal", style=shape.triangleup,
+     location=location.belowbar, color=cSup, size=size.small, text="W↑",
+     textcolor=cSup)
+
+// --------------------------- Draw scored levels ------------------------------
+// Redraw only on the last bar to stay within object limits.
+drawSide(float[] pArr, int[] cArr, color col, bool isRes) =>
+    if barstate.islast
+        n = array.size(pArr)
+        for i = 0 to (n > 0 ? n - 1 : na)
+            sc = array.get(cArr, i)
+            if sc >= minScore
+                pv = array.get(pArr, i)
+                wdt = math.min(sc, 4)
+                line.new(bar_index - 1, pv, bar_index + 2, pv, color=col,
+                     width=wdt, extend=extend.left,
+                     style=(isRes ? line.style_solid : line.style_solid))
+                label.new(bar_index + 2, pv,
+                     (isRes ? "R " : "S ") + str.tostring(sc) + "x",
+                     xloc=xloc.bar_index, style=label.style_label_left,
+                     color=col, textcolor=color.white, size=size.tiny)
+
+drawSide(resP, resC, cRes, true)
+drawSide(supP, supC, cSup, false)
+
+// --------------------------- Forward projection ------------------------------
+// Daily pivots from the previous completed day, drawn as rays to the right.
+dPP = request.security(syminfo.tickerid, "D", (high + low + close) / 3.0)[1]
+dHi = request.security(syminfo.tickerid, "D", high)[1]
+dLo = request.security(syminfo.tickerid, "D", low)[1]
+r1 = 2 * dPP - dLo
+s1 = 2 * dPP - dHi
+r2 = dPP + (dHi - dLo)
+s2 = dPP - (dHi - dLo)
+
+projRay(float y, string txt, color col, int w) =>
+    if barstate.islast and not na(y)
+        line.new(bar_index, y, bar_index + projN, y, color=col, width=w,
+             style=line.style_dashed)
+        label.new(bar_index + projN, y, txt, style=label.style_label_left,
+             color=col, textcolor=color.white, size=size.tiny)
+
+if showDP
+    projRay(dPP, "PP", cProj, 2)
+    projRay(r1, "R1", cProj, 1)
+    projRay(s1, "S1", cProj, 1)
+    projRay(r2, "R2", cProj, 1)
+    projRay(s2, "S2", cProj, 1)
+
+// Fib extensions of the most recent up/down swing (last pivot low -> pivot high).
+var float lastPH = na
+var float lastPL = na
+if not na(ph)
+    lastPH := ph
+if not na(pl)
+    lastPL := pl
+
+if showFib and barstate.islast and not na(lastPH) and not na(lastPL)
+    swing = lastPH - lastPL
+    base  = lastPH
+    for lvl in array.from(1.272, 1.618, 2.0)
+        y = base + swing * (lvl - 1.0)
+        line.new(bar_index, y, bar_index + projN, y, color=cProj, width=1,
+             style=line.style_dotted)
+        label.new(bar_index + projN, y, "Fib " + str.tostring(lvl),
+             style=label.style_label_left, color=cProj,
+             textcolor=color.white, size=size.tiny)
+
+// ------------------------------- Alerts --------------------------------------
+alertcondition(bearWick, title="CJCC Bear Wick Reversal",
+     message="CJCC WickSR: bearish wick-to-close reversal at resistance")
+alertcondition(bullWick, title="CJCC Bull Wick Reversal",
+     message="CJCC WickSR: bullish wick-to-close reversal at support")
