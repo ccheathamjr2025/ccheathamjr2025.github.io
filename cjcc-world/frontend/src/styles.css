@@ -65,3 +65,13 @@ th { color: var(--dim); font-weight: 600; font-size: 11px; text-transform: upper
 
 .foot { padding: 12px 20px; color: var(--dim); font-size: 12px;
   border-top: 1px solid var(--line); }
+
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.form { display: flex; gap: 8px; margin: 8px 0; }
+.form input { background: #0e1530; border: 1px solid var(--line); color: var(--ink);
+  border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.form input.grow { flex: 1; }
+.form .go { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+  padding: 8px 16px; font-weight: 700; cursor: pointer; }
+.form .go:disabled { opacity: .4; cursor: not-allowed; }
