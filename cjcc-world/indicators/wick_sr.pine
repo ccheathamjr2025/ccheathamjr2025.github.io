@@ -3,22 +3,38 @@
 // CJCC WORLD — Instant Wick S/R  (indicator-only; places NO orders)
 // -----------------------------------------------------------------------------
 // What it does
-//   1) Finds support/resistance from swing pivots and SCORES each level by how
+//   1) Draws Heikin Ashi candles (toggle) on top of the chart.
+//   2) 9 & 20 EMA confluence cloud — filled green when 9 > 20 (bullish
+//      confluence), red when 9 < 20. Shows trend agreement at a glance.
+//   3) Finds support/resistance from swing pivots and SCORES each level by how
 //      many times price has touched it (more touches = stronger level).
-//   2) Fires the "Wick-to-Close Reversal" signal when a candle's wick stabs a
+//   4) Fires the "Wick-to-Close Reversal" signal when a candle's wick stabs a
 //      high-scoring level AND tags a PRIOR candle's close within a cent-style
 //      tolerance, at a real local extreme, then REJECTS (closes back away).
-//   3) Projects the next levels FORWARD to the right: daily pivots (PP/R1/S1/
-//      R2/S2) and optional Fib extensions, so you see where price is headed.
+//   5) Projects the next levels FORWARD to the right: daily pivots (PP/R1/S1/
+//      R2/S2) and optional Fib extensions.
 //
-// Scope: indicator(overlay=true). It marks levels + fires alertcondition only.
+// Scope: indicator(overlay=true). Marks levels + fires alertcondition only.
 //        It cannot and does not submit trades. (CJCC hard limit: no trades.)
+//
+// TIP: to see the Heikin Ashi candles alone, hide the chart's own candles
+//      (right-click the symbol → "Hide"), or leave them for a blended view.
 // =============================================================================
 indicator("CJCC Instant Wick S/R", shorttitle="CJCC WickSR", overlay=true,
      max_lines_count=500, max_labels_count=500, max_boxes_count=500)
 
 // ----------------------------- Inputs ---------------------------------------
+grpHA  = "Candles / EMA cloud"
+useHA  = input.bool(true, "Draw Heikin Ashi candles", group=grpHA)
+emaFast= input.int(9,  "Fast EMA", minval=1, group=grpHA)
+emaSlow= input.int(20, "Slow EMA", minval=1, group=grpHA)
+emaOnHA= input.bool(true, "EMAs on Heikin Ashi close", group=grpHA,
+     tooltip="On = smooth EMAs from HA close. Off = standard EMAs from real close.")
+
 grpP   = "Pivots / Levels"
+sigHA  = input.bool(false, "Pivots & signals on Heikin Ashi", group=grpP,
+     tooltip="Off (default) = use REAL candle OHLC so the cent-tag rule is exact. "
+            +"On = use HA OHLC (smoother, but HA closes are synthetic).")
 left   = input.int(8,  "Pivot left bars",  minval=1, group=grpP)
 right  = input.int(8,  "Pivot right bars", minval=1, group=grpP)
 maxLv  = input.int(12, "Max levels kept each side", minval=1, maxval=60, group=grpP)
@@ -43,24 +59,53 @@ grpC   = "Colors"
 cRes   = input.color(color.new(color.red,0),   "Resistance", group=grpC)
 cSup   = input.color(color.new(color.teal,0),  "Support",    group=grpC)
 cProj  = input.color(color.new(color.orange,0),"Projection", group=grpC)
+cUp    = input.color(color.new(#26a69a,0),     "HA up",   group=grpC)
+cDn    = input.color(color.new(#ef5350,0),     "HA down", group=grpC)
 
-// ----------------------------- Helpers ---------------------------------------
+// ----------------------------- Heikin Ashi ----------------------------------
+var float haOpen = na
+haClose = (open + high + low + close) / 4.0
+haOpen := na(haOpen[1]) ? (open + close) / 2.0 : (haOpen[1] + haClose[1]) / 2.0
+haHigh  = math.max(high, math.max(haOpen, haClose))
+haLow   = math.min(low,  math.min(haOpen, haClose))
+haUp    = haClose >= haOpen
+
+plotcandle(useHA ? haOpen : na, useHA ? haHigh : na, useHA ? haLow : na,
+     useHA ? haClose : na, title="Heikin Ashi",
+     color = haUp ? cUp : cDn, wickcolor = haUp ? cUp : cDn,
+     bordercolor = haUp ? cUp : cDn)
+
+// ----------------------------- EMA cloud ------------------------------------
+emaSrc = emaOnHA ? haClose : close
+ema9   = ta.ema(emaSrc, emaFast)
+ema20  = ta.ema(emaSrc, emaSlow)
+emaBull = ema9 >= ema20
+
+pF = plot(ema9,  "EMA 9",  color=color.new(color.aqua, 0),   linewidth=2)
+pS = plot(ema20, "EMA 20", color=color.new(color.yellow, 0), linewidth=2)
+fill(pF, pS, title="Confluence cloud",
+     color = emaBull ? color.new(color.teal, 80) : color.new(color.red, 80))
+
+// --------------------- Source OHLC for pivots & signals ----------------------
+sO = sigHA ? haOpen  : open
+sH = sigHA ? haHigh  : high
+sL = sigHA ? haLow   : low
+sC = sigHA ? haClose : close
+
+// ----------------------------- Helpers --------------------------------------
 atr = ta.atr(14)
 mergeDist = atr * mergeT
 
-// Level store: price + score (touch count). Parallel arrays, by side.
 var float[] resP = array.new_float()
 var int[]   resC = array.new_int()
 var float[] supP = array.new_float()
 var int[]   supC = array.new_int()
 
-// Add or merge a pivot into a side's store, then keep the strongest maxLv.
 addLevel(float[] pArr, int[] cArr, float price) =>
     merged = false
     n = array.size(pArr)
     for i = 0 to (n > 0 ? n - 1 : na)
         if not merged and math.abs(array.get(pArr, i) - price) <= mergeDist
-            // weighted blend toward the new touch, bump score
             c  = array.get(cArr, i)
             pv = array.get(pArr, i)
             array.set(pArr, i, (pv * c + price) / (c + 1))
@@ -69,9 +114,7 @@ addLevel(float[] pArr, int[] cArr, float price) =>
     if not merged
         array.push(pArr, price)
         array.push(cArr, 1)
-    // trim weakest if over capacity
     while array.size(pArr) > maxLv
-        // find min score index
         mi = 0
         for j = 1 to array.size(cArr) - 1
             if array.get(cArr, j) < array.get(cArr, mi)
@@ -79,7 +122,6 @@ addLevel(float[] pArr, int[] cArr, float price) =>
         array.remove(pArr, mi)
         array.remove(cArr, mi)
 
-// Best score near a given price on a side (for signal gating / drawing).
 scoreNear(float[] pArr, int[] cArr, float price) =>
     best = 0
     for i = 0 to (array.size(pArr) > 0 ? array.size(pArr) - 1 : na)
@@ -88,41 +130,34 @@ scoreNear(float[] pArr, int[] cArr, float price) =>
     best
 
 // ----------------------------- Pivots -> levels ------------------------------
-ph = ta.pivothigh(high, left, right)
-pl = ta.pivotlow(low,  left, right)
+ph = ta.pivothigh(sH, left, right)
+pl = ta.pivotlow(sL,  left, right)
 if not na(ph)
     addLevel(resP, resC, ph)
 if not na(pl)
     addLevel(supP, supC, pl)
 
 // --------------------- Wick-to-Close Reversal signal -------------------------
-// Prior close within tolerance of this bar's wick tip
 priorCloseTag(float wickTip) =>
     hit = false
     for k = 2 to lookb
-        if math.abs(close[k] - wickTip) <= tol
+        if math.abs(sC[k] - wickTip) <= tol
             hit := true
     hit
 
-localHigh = ta.highest(high, exLen) == high
-localLow  = ta.lowest(low,  exLen) == low
+localHigh = ta.highest(sH, exLen) == sH
+localLow  = ta.lowest(sL,  exLen) == sL
 
-upWickTip  = high
-dnWickTip  = low
-bodyTop    = math.max(open, close)
-bodyBot    = math.min(open, close)
+bodyTop = math.max(sO, sC)
+bodyBot = math.min(sO, sC)
 
-// Bearish reversal: upper wick stabs resistance + tags a prior close, real high,
-// and the candle closes back BELOW that wick (rejection).
-resScore = scoreNear(resP, resC, upWickTip)
-bearWick = resScore >= needScore and localHigh and priorCloseTag(upWickTip) and
-           (high - bodyTop) > (bodyTop - bodyBot) * 0.5 and close < open
+resScore = scoreNear(resP, resC, sH)
+bearWick = resScore >= needScore and localHigh and priorCloseTag(sH) and
+           (sH - bodyTop) > (bodyTop - bodyBot) * 0.5 and sC < sO
 
-// Bullish reversal: lower wick stabs support + tags a prior close, real low,
-// and the candle closes back ABOVE that wick (rejection).
-supScore = scoreNear(supP, supC, dnWickTip)
-bullWick = supScore >= needScore and localLow and priorCloseTag(dnWickTip) and
-           (bodyBot - low) > (bodyTop - bodyBot) * 0.5 and close > open
+supScore = scoreNear(supP, supC, sL)
+bullWick = supScore >= needScore and localLow and priorCloseTag(sL) and
+           (bodyBot - sL) > (bodyTop - bodyBot) * 0.5 and sC > sO
 
 plotshape(bearWick, title="Bear wick reversal", style=shape.triangledown,
      location=location.abovebar, color=cRes, size=size.small, text="W↓",
@@ -132,7 +167,6 @@ plotshape(bullWick, title="Bull wick reversal", style=shape.triangleup,
      textcolor=cSup)
 
 // --------------------------- Draw scored levels ------------------------------
-// Redraw only on the last bar to stay within object limits.
 drawSide(float[] pArr, int[] cArr, color col, bool isRes) =>
     if barstate.islast
         n = array.size(pArr)
@@ -142,8 +176,7 @@ drawSide(float[] pArr, int[] cArr, color col, bool isRes) =>
                 pv = array.get(pArr, i)
                 wdt = math.min(sc, 4)
                 line.new(bar_index - 1, pv, bar_index + 2, pv, color=col,
-                     width=wdt, extend=extend.left,
-                     style=(isRes ? line.style_solid : line.style_solid))
+                     width=wdt, extend=extend.left, style=line.style_solid)
                 label.new(bar_index + 2, pv,
                      (isRes ? "R " : "S ") + str.tostring(sc) + "x",
                      xloc=xloc.bar_index, style=label.style_label_left,
@@ -153,7 +186,6 @@ drawSide(resP, resC, cRes, true)
 drawSide(supP, supC, cSup, false)
 
 // --------------------------- Forward projection ------------------------------
-// Daily pivots from the previous completed day, drawn as rays to the right.
 dPP = request.security(syminfo.tickerid, "D", (high + low + close) / 3.0)[1]
 dHi = request.security(syminfo.tickerid, "D", high)[1]
 dLo = request.security(syminfo.tickerid, "D", low)[1]
@@ -176,7 +208,6 @@ if showDP
     projRay(r2, "R2", cProj, 1)
     projRay(s2, "S2", cProj, 1)
 
-// Fib extensions of the most recent up/down swing (last pivot low -> pivot high).
 var float lastPH = na
 var float lastPL = na
 if not na(ph)
